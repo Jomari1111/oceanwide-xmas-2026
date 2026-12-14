@@ -217,6 +217,7 @@ body{display:flex;flex-direction:column;height:100vh;overflow:hidden}
 .nowline .nl{flex:1 1 auto;text-align:center;font-family:Cinzel,serif;font-weight:700;letter-spacing:.04em;background:var(--goldg);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 10px rgba(0,0,0,.6))}
 #stage.fsmode .nowline{margin-right:0;padding:0 56px}
 @media (max-width:900px){.arena{grid-template-columns:minmax(0,1fr)}#stage{height:auto;grid-template-rows:auto auto auto}.wheelbox{height:80vw}}
+#o2List li small.pz{display:block;font:500 .62em Montserrat,sans-serif;letter-spacing:.04em;color:#C9CCD2;margin-top:2px}
 </style>
 </head>
 <body>
@@ -313,6 +314,8 @@ const hold=new Set();
 function pool(){const ws=new Set(S.winners.map(w=>w.personId));return S.people.filter(p=>!p.absent&&!ws.has(p.id)&&!hold.has(p.id))}
 function curPrize(){const L=prizes();const s=L.find(z=>z.id===S.sel);if(s&&left(s)>0)return s;return L.find(z=>left(z)>0)||null}
 const batches=()=>[...new Set(prizes().map(z=>z.batch))];
+const leftB=z=>z?prizes().filter(x=>x.batch===z.batch).reduce((a,x)=>a+left(x),0):0;
+function nextIn(b){const L=prizes().filter(x=>x.batch===b&&left(x)>0);return L.find(x=>x.id===S.sel)||L[0]||null}
 let viewBatch=null;
 
 /* ---------- wheel (physics engine from the original roulette: sprung marker, pegs, friction) ---------- */
@@ -334,7 +337,8 @@ const COLS=[{f:'#0E0E11',t:'#EBCB7E'},{f:'g',t:'#121212'},{f:'#25252B',t:'#E6E7E
 function fillFor(c,Rr){if(c==='g'){const g=octx.createRadialGradient(0,0,Rr*.15,0,0,Rr);g.addColorStop(0,'#F3DB9A');g.addColorStop(.6,'#D4A94F');g.addColorStop(1,'#A47A2C');return g}
   if(c==='s'){const g=octx.createRadialGradient(0,0,Rr*.15,0,0,Rr);g.addColorStop(0,'#F4F5F7');g.addColorStop(.6,'#C9CCD2');g.addColorStop(1,'#9EA2AA');return g}return c}
 const FONT="'Barlow Condensed','Arial Narrow',sans-serif";
-function fitName(name,span,rOut,rIn,fmax,fmin){
+const FIT=new Map();function fitName(name,span,rOut,rIn,fmax,fmin){const key=name+'|'+Math.round(span*500)+'|'+Math.round(R);const hit=FIT.get(key);if(hit)return hit;const res0=fitName0(name,span,rOut,rIn,fmax,fmin);if(FIT.size>4000)FIT.clear();FIT.set(key,res0);return res0}
+function fitName0(name,span,rOut,rIn,fmax,fmin){
   const c=octx,meas=(t,f)=>{c.font=`600 ${f}px ${FONT}`;return c.measureText(t).width};
   const half=Math.min(span/2,Math.PI/2.2);
   const ok=(w,f,lines)=>{const inner=rOut-w;if(inner<rIn)return false;const chord=span>=Math.PI?inner*2:2*inner*Math.sin(half);return chord>=f*(lines===1?1.08:2.2)};
@@ -344,7 +348,7 @@ function fitName(name,span,rOut,rIn,fmax,fmin){
     const f2=best(2,bs);if(f2>f1*1.12)res={lines:bs,f:f2,sx:1}}
   if(!res.f){const f=fmin,w=meas(name,f);res={lines:[name],f,sx:Math.min(1,(rOut-rIn)/w)}}
   return res}
-function sizeWheel(){const b=$('#wheelbox'),css=Math.floor(Math.min(b.clientWidth,b.clientHeight));if(!css)return;dpr=Math.min(2.5,window.devicePixelRatio||1);
+function sizeWheel(){const b=$('#wheelbox'),css=Math.floor(Math.min(b.clientWidth,b.clientHeight));if(!css)return;dpr=Math.min(2,window.devicePixelRatio||1);
   cv.style.width=cv.style.height=css+'px';cv.width=off.width=Math.round(css*dpr);cv.height=off.height=cv.width;R=cv.width/2;
   const hub=$('#hub');hub.style.width=hub.style.height=Math.round(css*.16)+'px';buildWheel();paint();if(typeof fitLine==='function')fitLine()}
 function buildWheel(){if(!off.width)return;const c=octx,tot=W.reduce((a,x)=>a+x.w,0);c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,off.width,off.height);c.translate(R,R);
@@ -359,20 +363,24 @@ function buildWheel(){if(!off.width)return;const c=octx,tot=W.reduce((a,x)=>a+x.
     if(span<.004)return;
     const fit=fitName(sg.x.name,span,rOut,rIn,fmax,fmin),mid=sg.start+span/2,flip=m>1&&mid>Math.PI;
     c.save();c.rotate(mid-Math.PI/2+(flip?Math.PI:0));c.fillStyle=col.t;c.font=`600 ${fit.f}px ${FONT}`;c.textAlign=flip?'left':'right';c.textBaseline='middle';
-    if(col.t!=='#121212'){c.shadowColor='rgba(0,0,0,.6)';c.shadowBlur=fit.f*.15}
+    if(col.t!=='#121212'&&!animRun){c.shadowColor='rgba(0,0,0,.6)';c.shadowBlur=fit.f*.15}
     const lh=fit.f*1.04;fit.lines.forEach((ln,k)=>{const y=(k-(fit.lines.length-1)/2)*lh;c.save();c.translate(flip?-rOut:rOut,y);c.scale(fit.sx,1);c.fillText(ln,0,0);c.restore()});c.restore()})}
 const P={phi:0,v:0,held:false,side:new Map(),lastClack:0};
-function paint(){if(!off.width||!cv.width||!G.Ro)return;const c=ctx;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);c.translate(R,R);
+const bgL=document.createElement('canvas'),glL=document.createElement('canvas');let layKey='';
+function layers(){const k=cv.width+'|'+G.Ro+'|'+G.Rf;if(k===layKey)return;layKey=k;bgL.width=glL.width=cv.width;bgL.height=glL.height=cv.height;
+  let c=bgL.getContext('2d');c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,bgL.width,bgL.height);c.translate(R,R);
   c.save();c.shadowColor='rgba(0,0,0,.7)';c.shadowBlur=R*.07;c.shadowOffsetY=R*.035;
   let g=c.createLinearGradient(-G.Ro,-G.Ro,G.Ro,G.Ro);g.addColorStop(0,'#FBE7B0');g.addColorStop(.35,'#D4A94F');g.addColorStop(.7,'#8F6722');g.addColorStop(1,'#5E4214');
   c.beginPath();c.arc(0,0,G.Ro,0,TAU);c.fillStyle=g;c.fill();c.restore();
   g=c.createLinearGradient(-G.Ro,-G.Ro,G.Ro,G.Ro);g.addColorStop(0,'rgba(255,255,255,.55)');g.addColorStop(.5,'rgba(255,255,255,0)');g.addColorStop(1,'rgba(0,0,0,.35)');
   c.beginPath();c.arc(0,0,G.Ro-R*.004,0,TAU);c.strokeStyle=g;c.lineWidth=R*.008;c.stroke();
   c.beginPath();c.arc(0,0,G.Rf+R*.007,0,TAU);c.strokeStyle='#C9CCD2';c.lineWidth=R*.01;c.stroke();
-  c.save();c.rotate(theta);c.drawImage(off,-R,-R);c.restore();
+  c=glL.getContext('2d');c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,glL.width,glL.height);c.translate(R,R);
   g=c.createRadialGradient(-G.Rf*.35,-G.Rf*.42,G.Rf*.05,0,0,G.Rf*1.05);g.addColorStop(0,'rgba(255,255,255,.12)');g.addColorStop(.45,'rgba(255,255,255,0)');g.addColorStop(1,'rgba(0,0,0,.32)');
   c.beginPath();c.arc(0,0,G.Rf,0,TAU);c.fillStyle=g;c.fill();
-  g=c.createRadialGradient(0,0,G.Rf*.88,0,0,G.Rf);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.4)');c.fillStyle=g;c.fill();
+  g=c.createRadialGradient(0,0,G.Rf*.88,0,0,G.Rf);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.4)');c.fillStyle=g;c.fill()}
+function paint(){if(!off.width||!cv.width||!G.Ro)return;layers();const c=ctx;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);c.drawImage(bgL,0,0);c.translate(R,R);
+  c.save();c.rotate(theta);c.drawImage(off,-R,-R);c.restore();c.drawImage(glL,-R,-R);
   const hs=peg.width/2;for(const sg of segs){const an=sg.start+theta-Math.PI/2;c.drawImage(peg,Math.cos(an)*G.rp-hs,Math.sin(an)*G.rp-hs)}
   drawPointer(c)}
 function drawPointer(c){const L=G.L,bw=R*.06,tw=G.w*1.05,y0=-G.piv;
@@ -418,7 +426,7 @@ function syncWheel(){if(spinning)return;const pl=pool(),ids=new Set(pl.map(p=>p.
 const easeIO=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
 function animW(now){let busyW=false;for(const x of W){const k=Math.min(1,(now-x.t0)/750);x.w=x.from+(x.to-x.from)*easeIO(k);if(k<1)busyW=true}
   W=W.filter(x=>!(x.to===0&&x.w<=.0005));buildWheel();P.side.clear();advance(theta,theta,16);paint();
-  if(busyW)requestAnimationFrame(animW);else animRun=false}
+  if(busyW)requestAnimationFrame(animW);else{animRun=false;buildWheel();paint()}}
 const waitWheel=()=>new Promise(r=>{const f=()=>animRun?requestAnimationFrame(f):r();f()});
 function wheelOrder(list){return [...list].sort((a,b)=>hash(a.name+cur)-hash(b.name+cur))}
 function rebuild(){syncWheel()}
@@ -478,8 +486,9 @@ async function spinOnce(){await waitWheel();const ids=new Set(pool().map(p=>p.id
   theta=((theta%TAU)+TAU)%TAU;const base=theta;
   if(segs.length<2){theta=-(win.start+(win.end-win.start)/2);paint();liveName()}
   else{
-    await path(m.wind,k=>base-.18*Math.sin(k*Math.PI/2));
-    const th0=theta,w0=plan(th0,win,m),run=simulate(th0,w0,m,true);let N=run.T.length,ki=0;
+    const th0=base-.18,w0=plan(th0,win,m);
+    await path(m.wind,k=>base-.18*Math.sin(k*Math.PI/2));theta=th0;
+    const run=simulate(th0,w0,m,true);let N=run.T.length,ki=0;
     if(m.trim){const L=N-1;let j=L;while(j>0&&Math.abs(run.T[j]-run.T[L])<1e-5&&Math.abs(run.F[j]-run.F[L])<2e-3)j--;N=Math.min(N,j+m.trim)}
     await anim(e=>{const i=Math.min(N-1,Math.floor(e));theta=run.T[i];P.phi=run.F[i];
       while(ki<run.K.length&&run.K[ki][0]<=i){const now=performance.now();if(now-P.lastClack>26){P.lastClack=now;clack(run.K[ki][1])}ki++}
@@ -495,7 +504,7 @@ const isGrand=z=>{const L=prizes();return z&&L.length>1&&z.id===L[L.length-1].id
 let pending=null,B=null;
 async function go(){if(busy)return;const z=curPrize();if(!z){toast('All prizes for this raffle are drawn');return}
   if(!pool().length){toast('No names left on the wheel');return}
-  const n=Math.min(nVal(),left(z),pool().length);busy=true;render();
+  const n=Math.min(nVal(),leftB(z),pool().length);busy=true;render();
   if(n>1){await runBatch(z,n);return}
   const p=await spinOnce();if(!p){busy=false;render();return}
   pending={p,z};$('#oName').textContent=p.name;$('#oPrize').innerHTML=`receives <b>${esc(z.name)}</b>`;
@@ -503,19 +512,20 @@ async function go(){if(busy)return;const z=curPrize();if(!z){toast('All prizes f
 function addWinner(p,z){const w={id:uid('w'),personId:p.id,name:p.name,prizeId:z.id,prize:z.name,batch:z.batch,at:Date.now()};S.winners.push(w);save();return w}
 $('#okBtn').onclick=()=>{if(!pending)return;const {p,z}=pending;pending=null;newIds.add(addWinner(p,z).id);$('#ov1').classList.remove('on');busy=false;afterChange()};
 $('#notBtn').onclick=async()=>{if(!pending)return;const {p,z}=pending;pending=null;const q=S.people.find(x=>x.id===p.id);if(q)q.absent=true;S.sel=z.id;save();$('#ov1').classList.remove('on');busy=false;afterChange();toast(p.name+' marked not here');await sleep(500);go()};
-async function runBatch(z,n){B={z,n,got:[],stop:false};const pr=$('#prog');pr.hidden=false;
-  for(let i=0;i<n;i++){pr.textContent=`SPIN ${i+1} OF ${n}`;const p=await spinOnce();if(!p)break;const w=addWinner(p,z);newIds.add(w.id);B.got.push({p,w,out:false});
+async function runBatch(z,n){B={z,n,got:[],stop:false,batch:z.batch};const pr=$('#prog');pr.hidden=false;
+  for(let i=0;i<n;i++){const zz=nextIn(B.batch);if(!zz)break;S.sel=zz.id;$('#bList').textContent=zz.name;fitLine();pr.textContent=`SPIN ${i+1} OF ${n}`;
+    const p=await spinOnce();if(!p)break;const w=addWinner(p,zz);newIds.add(w.id);B.got.push({p,w,z:zz,out:false});
     beep(1047,.22,'triangle',.06);beep(1568,.3,'triangle',.06,.09);burst(60);renderWinners();syncWheel();renderPanel(true);if(i<n-1)await sleep(450)}
   pr.hidden=true;openSummary()}
-function openSummary(){const z=B.z;$('#o2Prize').innerHTML=`${B.got.length} ${B.got.length===1?'winner':'winners'} · <b>${esc(z.name)}</b>`;renderSummary();
+function openSummary(){const z=B.z,ps=[...new Set(B.got.map(x=>x.z.name))];$('#o2Prize').innerHTML=`${B.got.length} ${B.got.length===1?'winner':'winners'}`+(ps.length===1?` · <b>${esc(ps[0])}</b>`:` · Batch ${B.batch}`);renderSummary();
   $('#ov2').classList.add('on');burst(isGrand(z)?340:240);fanfare(isGrand(z));$('#doneBtn').focus({preventScroll:true})}
-function renderSummary(){$('#o2List').innerHTML=B.got.map((x,i)=>`<li class="${x.out?'out':''}"><b>${esc(x.p.name)}</b>${x.out?'':`<button class="ghost" data-not="${i}">Not here</button>`}</li>`).join('');
+function renderSummary(){const many=new Set(B.got.map(x=>x.z.id)).size>1;$('#o2List').innerHTML=B.got.map((x,i)=>`<li class="${x.out?'out':''}"><b>${esc(x.p.name)}</b>${many?`<small class="pz">${esc(x.z.name)}</small>`:''}${x.out?'':`<button class="ghost" data-not="${i}">Not here</button>`}</li>`).join('');
   const k=B.got.filter(x=>x.out).length;$('#replBtn').hidden=!k||!pool().length;$('#replBtn').textContent=`Draw ${k} replacement${k>1?'s':''}`}
 $('#o2List').onclick=e=>{const b=e.target.closest('button[data-not]');if(!b||!B)return;const x=B.got[+b.dataset.not];if(x.out)return;x.out=true;
   S.winners=S.winners.filter(w=>w.id!==x.w.id);const q=S.people.find(y=>y.id===x.p.id);if(q)q.absent=true;save();renderSummary();renderWinners()};
 $('#doneBtn').onclick=()=>{$('#ov2').classList.remove('on');B=null;busy=false;afterChange()};
 $('#replBtn').onclick=async()=>{const z=B.z,k=B.got.filter(x=>x.out).length;$('#ov2').classList.remove('on');B=null;busy=false;S.sel=z.id;afterChange();await sleep(400);
-  const n=Math.min(k,left(z),pool().length);if(n>0){busy=true;render();if(n>1)await runBatch(z,n);else{busy=false;$('#nIn').value=1;go()}}};
+  const zb=nextIn(z.batch)||z,n=Math.min(k,leftB(zb),pool().length);if(n>0){busy=true;render();if(n>1)await runBatch(zb,n);else{busy=false;$('#nIn').value=1;go()}}};
 function afterChange(){const z=curPrize();if(S.sel&&(!z||z.id!==S.sel))S.sel=null;viewBatch=null;save();rebuild();render();$('#live').classList.remove('land')}
 
 /* ---------- render ---------- */
@@ -526,9 +536,9 @@ function renderPanel(keep){const z=curPrize(),bs=batches();let b=viewBatch??(z?z
   $('#bList').textContent=z?z.name:'All prizes drawn · Merry Christmas!';
   fitLine();requestAnimationFrame(fitLine);
   const pl=pool().length;$('#pool').textContent=`${pl} ${pl===1?'name':'names'} on the wheel`;
-  if(!keep){const mx=z?Math.min(left(z),pl):1;if(nVal()>mx)$('#nIn').value=Math.max(1,mx)}
-  const n=z?Math.min(nVal(),left(z),pl):0;$('#spinBtn').textContent=busy?'Drawing…':n>1?`SPIN ×${n}`:'SPIN';
-  $('#spinBtn').disabled=$('#hub').disabled=busy||!z||!pl;$('#speedBtn').disabled=busy;$('#allBtn').textContent=z?`All ${Math.min(left(z),pl)}`:'All'}
+  if(!keep){const mx=z?Math.min(leftB(z),pl):1;if(nVal()>mx)$('#nIn').value=Math.max(1,mx)}
+  const n=z?Math.min(nVal(),leftB(z),pl):0;$('#spinBtn').textContent=busy?'Drawing…':n>1?`SPIN ×${n}`:'SPIN';
+  $('#spinBtn').disabled=$('#hub').disabled=busy||!z||!pl;$('#speedBtn').disabled=busy;$('#allBtn').textContent=z?`All ${Math.min(leftB(z),pl)}`:'All'}
 function fitLine(){const el=$('#bList');let f=Math.max(18,Math.min(54,window.innerHeight*.05));el.style.fontSize=f+'px';
   const tw=()=>{const r=document.createRange();r.selectNodeContents(el);return r.getBoundingClientRect().width};
   while(el.clientWidth&&tw()>el.clientWidth-6&&f>11){f-=.5;el.style.fontSize=f+'px'}}
@@ -550,7 +560,7 @@ const stepB=d=>{const bs=batches(),z=curPrize();let b=viewBatch??(z?z.batch:bs[0
 $('#mMinus').onclick=()=>{$('#nIn').value=Math.max(1,nVal()-1);renderPanel(true)};
 $('#mPlus').onclick=()=>{$('#nIn').value=nVal()+1;renderPanel()};
 $('#nIn').oninput=()=>renderPanel(true);$('#nIn').onchange=()=>renderPanel();
-$('#allBtn').onclick=()=>{const z=curPrize();if(z){$('#nIn').value=Math.max(1,Math.min(left(z),pool().length));renderPanel()}};
+$('#allBtn').onclick=()=>{const z=curPrize();if(z){$('#nIn').value=Math.max(1,Math.min(leftB(z),pool().length));renderPanel()}};
 $('#spinBtn').onclick=go;$('#hub').onclick=go;
 $('#sndBtn').onclick=()=>{sound=!sound;$('#sndBtn').classList.toggle('off',!sound)};
 async function toggleFS(){const st=$('#stage');
